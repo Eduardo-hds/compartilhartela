@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tela compartilhada</title>
+<style>
+:root{color-scheme:dark;--bg:#0f1115;--card:#181b22;--line:#2a2f3a;--ink:#e9ecf1;--dim:#9aa3b2;--acc:#ff5a4e;--ok:#3ecf8e}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,Segoe UI,Roboto,sans-serif}
+main{max-width:1280px;margin:auto;padding:16px}
+header{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;margin-bottom:12px}
+h1{font-size:24px;margin:0}
+.me{color:var(--dim);font-size:14px}.me a{color:var(--ink);cursor:pointer;text-decoration:underline}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px}
+@media(max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+.stage{position:relative;background:#000;border-radius:12px;aspect-ratio:16/9;overflow:hidden;display:grid;place-items:center}
+.stage video{width:100%;height:100%;object-fit:contain;background:#000}
+#mini{position:absolute;right:10px;bottom:10px;width:24%;height:auto;aspect-ratio:16/9;border:2px solid var(--acc);border-radius:8px}
+.empty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:var(--dim);padding:16px}
+button,select,input{font:inherit;font-size:16px;border-radius:8px;border:1px solid var(--line);background:#222733;color:var(--ink);padding:9px 14px;min-height:44px}
+button{cursor:pointer}button.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+button:disabled{opacity:.5;cursor:default}
+button.on{background:var(--ink);color:var(--bg)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+.st{color:var(--dim);font-size:14px}
+.code{font-weight:800;letter-spacing:3px;color:var(--ok)}
+#log{height:240px;overflow:auto;font-size:14px;display:flex;flex-direction:column;gap:4px}
+#log b{color:var(--ok)}
+ul{margin:0;padding-left:18px}
+.live{color:var(--acc);font-weight:600}
+dialog,.dlg{position:fixed;inset:0;background:rgba(0,0,0,.75);display:grid;place-items:center;padding:16px;z-index:10}
+.dlg form,.dlg .box{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:24px;width:min(400px,100%);display:grid;gap:12px}
+.dlg h2{margin:0;font-size:22px}
+.hidden{display:none!important}
+body{overflow-x:clip}
+.stage{width:min(100%,calc((100vh - 150px)*16/9));margin-inline:auto}
+@media(max-width:900px){.stage{width:100%}}
+.dlg{overflow:auto}.dlg form,.dlg .box{margin:auto}
+#log{height:min(240px,40vh)}
+details{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+summary{cursor:pointer;padding:6px 0;font-weight:600}
+.fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(230px,100%),1fr));gap:10px;margin-top:10px}
+.field{display:grid;gap:6px;align-content:start;background:#1e222b;border:1px solid var(--line);border-radius:10px;padding:12px}
+.field.wide{grid-column:1/-1}
+.field label{font-weight:600}
+.field select,.field input{width:100%}
+.field p{margin:0;color:var(--dim);font-size:13px;line-height:1.45}
+.chk{display:flex;gap:8px;align-items:center;min-height:44px}
+.chk input{width:18px;height:18px;min-height:0}
+#sum{margin-top:8px;font-size:14px}#sum.warn{color:var(--acc)}
+</style>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+</head>
+<body>
+
+<div class="dlg" id="nameDlg">
+  <form id="nameForm">
+    <h2>Como você quer ser chamado?</h2>
+    <div class="st">Seu nome aparece no chat e na lista da sala.</div>
+    <input id="nameIn" placeholder="Seu nome" maxlength="20" autocomplete="nickname" required>
+    <button class="pri">Continuar</button>
+  </form>
+</div>
+
+<div class="dlg hidden" id="roomDlg">
+  <div class="box">
+    <h2>Entrar numa sala</h2>
+    <button class="pri" id="create">Criar sala nova</button>
+    <div class="st">ou entre com o código de um amigo:</div>
+    <div class="row" style="margin:0"><input id="codeIn" placeholder="Código" maxlength="6" style="text-transform:uppercase;flex:1"><button id="joinBtn">Entrar</button></div>
+    <div class="st" id="roomSt"></div>
+  </div>
+</div>
+
+<main>
+<header>
+  <h1>Tela compartilhada</h1>
+  <div class="me">Você: <b id="meName"></b> · <a id="chgName">trocar nome</a><span id="roomInfo" class="hidden"> · Sala <span class="code" id="roomCode"></span> · <a id="copy">copiar link</a></span></div>
+</header>
+
+<div class="grid">
+  <section>
+    <div class="stage" id="stage">
+      <video id="vid" playsinline autoplay muted></video>
+      <video id="mini" class="hidden" playsinline autoplay muted></video>
+      <div class="empty" id="empty">Ninguém está transmitindo ainda.<br>Clique em "Compartilhar minha tela" para começar.</div>
+    </div>
+    <div class="row" id="chips"></div>
+    <div class="row">
+      <button id="unmute" class="hidden">Ativar som</button>
+      <button id="fs" class="hidden">Tela cheia</button>
+    </div>
+
+    <div class="card">
+      <div class="row" style="margin-top:0">
+        <button class="pri" id="share">Compartilhar minha tela</button>
+        <label class="chk"><input type="checkbox" id="prev"> Ver minha tela</label>
+      </div>
+      <div class="st" id="shareSt">Ao compartilhar, marque "compartilhar áudio" na janela do navegador para enviar o som.</div>
+      <div class="st" id="enc"></div>
+      <div id="sum"></div>
+
+      <details id="setBox" open>
+        <summary>Configurações de qualidade (para quem transmite)</summary>
+        <div class="fields">
+          <div class="field wide">
+            <label for="preset">Predefinição</label>
+            <select id="preset">
+              <option value="custom">Personalizado</option>
+              <option value="comp">Jogo competitivo (fluidez máxima)</option>
+              <option value="bonito">Jogo bonito (mais nitidez)</option>
+              <option value="filme">Filme e vídeo</option>
+              <option value="texto">Texto e programas</option>
+              <option value="fraca">Internet fraca</option>
+            </select>
+            <p>Atalho que preenche todas as opções de uma vez. Se você mexer em qualquer opção depois, vira "Personalizado".</p>
+          </div>
+          <div class="field">
+            <label for="q">Resolução</label>
+            <select id="q"><option value="orig">Original da tela</option><option value="1440">1440p</option><option value="1080">1080p (Full HD)</option><option value="900">900p</option><option value="720">720p (HD)</option><option value="540">540p</option><option value="480">480p</option></select>
+            <p>Tamanho da imagem enviada. Mais alto = mais nítido, mas precisa de mais internet. Se o upload não der conta, o app desce um degrau sozinho (no bitrate automático).</p>
+          </div>
+          <div class="field">
+            <label for="fps">Quadros por segundo (FPS)</label>
+            <select id="fps"><option>60</option><option>45</option><option>30</option><option>24</option><option>15</option></select>
+            <p>Quantas imagens por segundo. 60 deixa jogos lisos; 30 basta para filmes e gasta bem menos internet; 15 serve para texto e programas.</p>
+          </div>
+          <div class="field">
+            <label for="pri">Prioridade</label>
+            <select id="pri"><option value="balanced">Equilíbrio</option><option value="framerate">Fluidez</option><option value="resolution">Nitidez</option></select>
+            <p>O que sacrificar quando a internet ou o PC apertam. Fluidez: baixa a resolução e mantém o movimento (jogos rápidos). Nitidez: mantém a imagem e cai o FPS (texto, filmes). Equilíbrio: um pouco de cada.</p>
+          </div>
+          <div class="field">
+            <label for="codec">Codec</label>
+            <select id="codec"><option value="H264">H.264</option><option value="AV1">AV1</option><option value="VP9">VP9</option><option value="VP8">VP8</option></select>
+            <p>Formato de compressão. H.264: usa a placa de vídeo, mais leve durante o jogo. AV1: melhor imagem, só em placas novas (RTX 40/50, RX 7000, Intel Arc). VP9: boa imagem, mas pesa no processador. VP8: o mais compatível, use se nada mais funcionar.</p>
+          </div>
+          <div class="field">
+            <label for="br">Bitrate por pessoa</label>
+            <select id="br"><option value="auto">Automático</option><option>2</option><option>3</option><option>4</option><option>6</option><option>8</option><option>10</option><option>12</option><option>16</option><option>20</option><option>30</option></select>
+            <p>Quantos Mbps cada amigo recebe. É o que mais define a qualidade. Automático: o app calcula pelo seu upload e pela quantidade de gente. Um número fixo ignora o cálculo (cuidado para não passar do seu upload).</p>
+          </div>
+          <div class="field">
+            <label for="up">Seu upload (Mbps)</label>
+            <input id="up" type="number" min="2" max="2000" step="1" value="40" inputmode="numeric">
+            <p>Velocidade de envio da sua internet. Meça em speedtest.net e coloque o número de "Upload". O app usa 80% dele, dividido entre quem assiste.</p>
+          </div>
+          <div class="field">
+            <label for="fast">Início rápido</label>
+            <select id="fast"><option value="on">Ligado</option><option value="off">Desligado</option></select>
+            <p>Começa a transmissão já em alta qualidade, em vez de começar borrada e ir melhorando. Desligue se a imagem travar nos primeiros segundos.</p>
+          </div>
+          <div class="field">
+            <label for="aud">Áudio</label>
+            <select id="aud"><option value="128">Alta (estéreo, 128 kbps)</option><option value="64">Normal (64 kbps)</option><option value="32">Baixa (32 kbps)</option><option value="off">Sem som</option></select>
+            <p>Qualidade do som do PC. Alta é ideal para jogos e música. "Sem som" corta o áudio sem parar a transmissão. Lembre de marcar "compartilhar áudio" ao escolher a tela.</p>
+          </div>
+        </div>
+      </details>
+
+      <details>
+        <summary>Para quem assiste</summary>
+        <div class="fields">
+          <div class="field">
+            <label for="lat">Atraso</label>
+            <select id="lat"><option value="low">Mínimo</option><option value="normal">Normal</option><option value="stable">Mais estável</option></select>
+            <p>Mínimo: a imagem chega quase na hora, mas pode engasgar se a internet oscilar. Mais estável: guarda meio segundo de reserva e trava menos, com um pouco mais de atraso.</p>
+          </div>
+        </div>
+      </details>
+    </div>
+  </section>
+
+  <aside class="card">
+    <strong>Na sala (<span id="cnt">0</span>/8)</strong>
+    <ul id="who" class="st"></ul>
+    <hr style="border-color:var(--line)">
+    <strong>Chat</strong>
+    <div id="log"></div>
+    <form id="chat" class="row"><input id="msg" placeholder="Mensagem" style="flex:1"><button>Enviar</button></form>
+  </aside>
+</div>
+</main>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const PREFIX='telashare-v2-',MAX=8;
+const vid=$('vid');
+let myName='',peer=null,myId='',isHub=false,roomCode='',hubConn=null;
+let stream=null;                 // minha tela
+const out=new Map();             // id -> chamada que eu envio
+const inc=new Map();             // id -> {stream,call}
+let members=[];                  // [{id,name,sharing}]
+const hubMembers=new Map();      // só no criador: id -> {name,sharing,conn}
+let selected=null,soundOn=false;
+
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function log(who,txt){const d=document.createElement('div');d.innerHTML='<b>'+esc(who)+':</b> '+esc(txt);$('log').append(d);$('log').scrollTop=1e9}
+function sys(t){const d=document.createElement('div');d.className='st';d.textContent=t;$('log').append(d);$('log').scrollTop=1e9}
+function genCode(){const a='ABCDEFGHJKMNPQRSTUVWXYZ23456789';let s='';for(let i=0;i<6;i++)s+=a[Math.floor(Math.random()*a.length)];return s}
+const nameOf=id=>(members.find(m=>m.id===id)||{}).name||'Amigo';
+
+/* ---------- desempenho: H.264 (placa de vídeo) e qualidade por nº de pessoas ---------- */
+const LS=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){}};
+const KEYS=['q','fps','pri','codec','br','up','fast','aud','lat'];
+const PRESETS={
+  comp:  {q:'1080',fps:'60',pri:'framerate',codec:'H264',br:'auto',fast:'on',aud:'64'},
+  bonito:{q:'1440',fps:'60',pri:'balanced', codec:'H264',br:'auto',fast:'on',aud:'128'},
+  filme: {q:'1080',fps:'30',pri:'resolution',codec:'H264',br:'auto',fast:'on',aud:'128'},
+  texto: {q:'orig',fps:'15',pri:'resolution',codec:'H264',br:'auto',fast:'on',aud:'64'},
+  fraca: {q:'720', fps:'30',pri:'balanced', codec:'H264',br:'auto',fast:'off',aud:'64'}
+};
+for(const k of [...KEYS,'preset']){const v=LS('ts-'+k);if(v!==null&&v!==undefined)$(k).value=v}
+const v=id=>$(id).value;
+
+// Bitrate ideal por pessoa (bps), por altura e fps
+const IDEAL={480:1.5e6,540:2e6,720:4.5e6,900:6e6,1080:8e6,1440:14e6,2160:25e6};
+const STEPS=[2160,1440,1080,900,720,540,480];
+function idealBr(h,fps){const k=STEPS.find(x=>x<=h)||480;return IDEAL[k]*(fps>=50?1.5:fps>=40?1.25:fps<=20?0.6:1)}
+
+/* Reescreve a negociação: põe o codec escolhido primeiro, pede para já começar
+   com bitrate alto (o padrão começa baixo e demora a subir) e libera áudio estéreo de qualidade. */
+function tuneSdp(sdp,codec,kbps){
+  const L=sdp.split('\r\n');
+  const mi=L.findIndex(l=>l.startsWith('m=video'));
+  if(mi>=0){
+    const pts=[];for(const l of L){const m=l.match(/^a=rtpmap:(\d+) ([\w-]+)\//);if(m&&m[2].toUpperCase()===codec)pts.push(m[1])}
+    const fm=pt=>L.find(l=>l.startsWith('a=fmtp:'+pt+' '))||'';
+    let order=pts;
+    if(codec==='H264'){ // High > Main > Baseline, sempre packetization-mode=1
+      const rank=pt=>{const f=fm(pt);if(!/packetization-mode=1/.test(f))return 9;const id=(f.match(/profile-level-id=(\w{2})/)||[])[1]||'';return {'64':0,'4d':1,'42':2}[id.toLowerCase()]??3};
+      order=[...pts].sort((a,b)=>rank(a)-rank(b));
+    }
+    if(order.length){
+      const p=L[mi].split(' ');
+      L[mi]=p.slice(0,3).concat(order,p.slice(3).filter(x=>!order.includes(x))).join(' ');
+      if(kbps){const extra='x-google-start-bitrate='+Math.round(kbps*0.8)+';x-google-min-bitrate='+Math.round(kbps*0.2)+';x-google-max-bitrate='+kbps;
+        for(const pt of order){const i=L.findIndex(l=>l.startsWith('a=fmtp:'+pt+' '));
+          if(i>=0){if(!/x-google-start-bitrate/.test(L[i]))L[i]+=';'+extra}
+          else{const ri=L.findIndex(l=>l.startsWith('a=rtpmap:'+pt+' '));L.splice(ri+1,0,'a=fmtp:'+pt+' '+extra)}}}
+    }
+  }
+  // Opus estéreo 128 kbps para o som do jogo
+  const op=L.map(l=>l.match(/^a=rtpmap:(\d+) opus\//i)).find(Boolean);
+  if(op){const i=L.findIndex(l=>l.startsWith('a=fmtp:'+op[1]+' '));
+    if(i>=0&&!/stereo=1/.test(L[i]))L[i]+=';stereo=1;sprop-stereo=1;maxaveragebitrate=128000'}
+  return L.join('\r\n');
+}
+function viewersCount(){return stream?Math.max(1,out.size):Math.max(1,members.length-1)}
+function tier(){
+  const n=viewersCount(),fps=+v('fps');
+  const nativeH=(stream&&stream.getVideoTracks()[0].getSettings().height)||1080;
+  let h=v('q')==='orig'?nativeH:Math.min(+v('q'),nativeH);
+  const budget=Math.max(2,+v('up')||40)*1e6*0.8/n;   // 80% do upload dividido entre todos
+  let br;
+  if(v('br')==='auto'){
+    // se a banda não dá para a resolução, desce um degrau (fica mais nítido que espremer)
+    while(h>480&&budget<idealBr(h,fps)*0.6)h=STEPS.find(x=>x<h);
+    br=Math.min(idealBr(h,fps),budget);
+  }else br=+v('br')*1e6;
+  return {scale:Math.max(1,nativeH/h),br:Math.round(br),h,n,budget};
+}
+function summary(){
+  const t=tier(),tot=t.br*t.n/1e6,up=+v('up')||40;
+  const el=$('sum');
+  el.textContent='Cada pessoa recebe cerca de '+(t.br/1e6).toFixed(1)+' Mbps ('+t.h+'p, '+v('fps')+' fps). Com '+t.n+(t.n>1?' pessoas assistindo':' pessoa assistindo')+': '+tot.toFixed(0)+' de '+up+' Mbps do seu upload.'+(tot>up*0.9?' Isso passa do seu upload: a imagem vai travar. Baixe o bitrate, a resolução ou o FPS.':'');
+  el.className=tot>up*0.9?'warn':'st';
+}
+function degr(){return {balanced:'balanced',framerate:'maintain-framerate',resolution:'maintain-resolution'}[$('pri').value]}
+function hint(){return {balanced:'',framerate:'motion',resolution:'detail'}[$('pri').value]}
+function tune(call){
+  const t=tier();
+  const go=(n=0)=>{const pc=call.peerConnection;if(!pc)return n<20&&setTimeout(()=>go(n+1),300);
+    pc.getSenders().forEach(s=>{if(s.track&&s.track.kind==='video'){
+      const p=s.getParameters();if(!p.encodings||!p.encodings.length)return n<20&&setTimeout(()=>go(n+1),300);
+      Object.assign(p.encodings[0],{maxBitrate:t.br,scaleResolutionDownBy:t.scale,maxFramerate:+v('fps'),priority:'high',networkPriority:'high'});
+      p.degradationPreference=degr();
+      s.setParameters(p).catch(()=>{});
+    }
+    if(s.track&&s.track.kind==='audio'){
+      const p=s.getParameters();if(p.encodings&&p.encodings.length){p.encodings[0].maxBitrate=v('aud')==='off'?32000:+v('aud')*1000;s.setParameters(p).catch(()=>{})}
+    }})};
+  setTimeout(go,400);
+}
+const retune=()=>{out.forEach(tune);summary()};
+
+/* ---------- mensagens da sala ---------- */
+// o criador da sala é o "ponto de encontro": guarda a lista e repassa o chat
+function hubList(){return [...hubMembers].map(([id,m])=>({id,name:m.name,sharing:m.sharing}))}
+function deliver(msg){for(const m of hubMembers.values())if(m.conn&&m.conn.open)m.conn.send(msg);onMsg(msg)}
+function hubHandle(msg,from){
+  const m=hubMembers.get(from);if(!m||!msg)return;
+  if(msg.t==='chat')deliver({t:'chat',from:m.name,txt:String(msg.txt).slice(0,500)});
+  else if(msg.t==='share'){m.sharing=!!msg.on;deliver({t:'members',list:hubList()})}
+}
+function send(msg){if(isHub)hubHandle(msg,myId);else if(hubConn&&hubConn.open)hubConn.send(msg)}
+
+function onMsg(msg){
+  if(msg.t==='chat')log(msg.from,msg.txt);
+  else if(msg.t==='sys')sys(msg.txt);
+  else if(msg.t==='full'){$('roomSt').textContent='A sala está cheia (máximo de 8 pessoas).';$('roomDlg').classList.remove('hidden')}
+  else if(msg.t==='members'){
+    members=(msg.list||[]).map(m=>({id:String(m.id),name:String(m.name).slice(0,20),sharing:!!m.sharing}));
+    const ids=new Set(members.map(m=>m.id));
+    // quem saiu ou parou de transmitir
+    for(const [id,c] of out)if(!ids.has(id)){c.close();out.delete(id)}
+    for(const [id,x] of inc){const m=members.find(m=>m.id===id);if(!m||!m.sharing){x.call.close();inc.delete(id)}}
+    // se estou transmitindo, envio para quem ainda não recebe
+    if(stream)for(const m of members)if(m.id!==myId&&!out.has(m.id))callOne(m.id);
+    retune();renderWho();renderStage();summary();
+  }
+}
+
+/* ---------- entrar / criar ---------- */
+function newPeer(id){return new Promise((res,rej)=>{
+  const p=id?new Peer(id):new Peer();
+  p.on('open',()=>res(p));p.on('error',e=>rej(e));
+})}
+function setupPeer(){
+  peer.on('call',call=>{
+    const md=call.metadata||{};call.answer(undefined,{sdpTransform:sdp=>tuneSdp(sdp,String(md.codec||'H264'),+md.kbps||0)});
+    call.on('stream',s=>{const old=inc.get(call.peer);if(old&&old.call!==call)old.call.close();
+      inc.set(call.peer,{stream:s,call});applyLatency();if(!selected||!inc.has(selected))selected=call.peer;renderStage()});
+    const gone=()=>{const x=inc.get(call.peer);if(x&&x.call===call){inc.delete(call.peer);renderStage()}};
+    call.on('close',gone);call.on('error',gone);
+  });
+  peer.on('disconnected',()=>{try{peer.reconnect()}catch(e){}});
+  myId=peer.id;
+}
+async function createRoom(){
+  $('roomSt').textContent='Criando sala...';
+  for(let i=0;i<5;i++){
+    const code=genCode();
+    try{peer=await newPeer(PREFIX+code);roomCode=code;break}
+    catch(e){if(e.type!=='unavailable-id'){$('roomSt').textContent='Erro de conexão: '+e.type;return}}
+  }
+  if(!peer)return;
+  isHub=true;setupPeer();
+  hubMembers.set(myId,{name:myName,sharing:false,conn:null});
+  peer.on('connection',conn=>{
+    conn.on('open',()=>{
+      if(hubMembers.size>=MAX){conn.send({t:'full'});setTimeout(()=>conn.close(),500);return}
+      const name=String((conn.metadata&&conn.metadata.name)||'Amigo').slice(0,20);
+      hubMembers.set(conn.peer,{name,sharing:false,conn});
+      deliver({t:'sys',txt:name+' entrou'});deliver({t:'members',list:hubList()});
+    });
+    conn.on('data',d=>hubHandle(d,conn.peer));
+    const gone=()=>{const m=hubMembers.get(conn.peer);if(!m||m.conn!==conn)return;hubMembers.delete(conn.peer);
+      deliver({t:'sys',txt:m.name+' saiu'});deliver({t:'members',list:hubList()})};
+    conn.on('close',gone);conn.on('error',gone);
+  });
+  entered();deliver({t:'members',list:hubList()});sys('Sala criada. Mande o link para os amigos.');
+}
+async function joinRoom(code){
+  code=code.trim().toUpperCase();
+  if(!/^[A-Z0-9]{6}$/.test(code)){$('roomSt').textContent='O código tem 6 letras ou números.';return}
+  $('roomSt').textContent='Entrando...';$('joinBtn').disabled=true;
+  try{peer=await newPeer()}catch(e){$('roomSt').textContent='Erro de conexão: '+e.type;$('joinBtn').disabled=false;return}
+  setupPeer();
+  peer.on('error',e=>{if(e.type==='peer-unavailable'&&!hubConn?.open){$('roomSt').textContent='Sala não encontrada. Confira o código.';$('joinBtn').disabled=false;$('roomDlg').classList.remove('hidden')}});
+  hubConn=peer.connect(PREFIX+code,{metadata:{name:myName},reliable:true});
+  hubConn.on('open',()=>{roomCode=code;entered()});
+  hubConn.on('data',onMsg);
+  hubConn.on('close',()=>{if(!roomCode)return;sys('A sala foi encerrada (quem criou saiu).');stopShare();
+    for(const x of inc.values())x.call.close();inc.clear();members=[];renderWho();renderStage();
+    roomCode='';$('roomInfo').classList.add('hidden');$('roomSt').textContent='A sala foi encerrada. Crie outra ou entre com um código.';
+    $('joinBtn').disabled=false;$('roomDlg').classList.remove('hidden')});
+}
+function entered(){
+  $('roomDlg').classList.add('hidden');$('roomInfo').classList.remove('hidden');$('roomCode').textContent=roomCode;
+  try{history.replaceState(null,'','#'+roomCode)}catch(e){location.hash=roomCode}
+}
+$('create').onclick=createRoom;
+$('joinBtn').onclick=()=>joinRoom($('codeIn').value);
+$('codeIn').onkeydown=e=>{if(e.key==='Enter')$('joinBtn').click()};
+$('copy').onclick=()=>{const link=location.href.split('#')[0]+'#'+roomCode;
+  navigator.clipboard.writeText(link).then(()=>{$('copy').textContent='copiado!';setTimeout(()=>$('copy').textContent='copiar link',1500)}).catch(()=>sys('Link da sala: '+link))};
+
+/* ---------- transmitir ---------- */
+function callOne(id){
+  const old=out.get(id);if(old)old.close();
+  const codec=v('codec'),kbps=v('fast')==='on'?Math.round(tier().br/1000):0;
+  const c=peer.call(id,stream,{sdpTransform:sdp=>tuneSdp(sdp,codec,kbps),metadata:{name:myName,codec,kbps}});
+  out.set(id,c);tune(c);
+  c.on('close',()=>{if(out.get(id)===c)out.delete(id)});
+}
+$('share').onclick=async()=>{
+  if(stream)return stopShare();
+  if(!roomCode){$('roomDlg').classList.remove('hidden');return}
+  try{
+    stream=await navigator.mediaDevices.getDisplayMedia({video:{frameRate:{ideal:+v('fps'),max:+v('fps')}},audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:2}});
+  }catch(e){$('shareSt').textContent='Compartilhamento cancelado ou não permitido.';return}
+  const t=stream.getVideoTracks()[0];t.contentHint=hint();t.onended=stopShare;applyAudio();
+  for(const m of members)if(m.id!==myId)callOne(m.id);
+  send({t:'share',on:true});
+  $('share').textContent='Parar de compartilhar';$('share').classList.remove('pri');
+  $('shareSt').innerHTML='<span class="live">Você está transmitindo</span>'+(stream.getAudioTracks().length?' com áudio.':' sem áudio.');
+  renderMini();
+};
+function stopShare(){
+  if(!stream)return;
+  stream.getTracks().forEach(t=>t.stop());stream=null;
+  for(const c of out.values())c.close();out.clear();
+  send({t:'share',on:false});
+  $('share').textContent='Compartilhar minha tela';$('share').classList.add('pri');
+  $('shareSt').textContent='Ao compartilhar, marque "compartilhar áudio" para enviar o som.';$('enc').textContent='';
+  renderMini();
+}
+function renderMini(){const on=!!stream&&$('prev').checked;$('mini').classList.toggle('hidden',!on);$('mini').srcObject=on?stream:null}
+$('prev').onchange=renderMini;
+function applyAudio(){if(stream)stream.getAudioTracks().forEach(t=>t.enabled=v('aud')!=='off')}
+function applyLatency(){const val={low:0,normal:null,stable:0.5}[v('lat')];
+  for(const x of inc.values())try{x.call.peerConnection.getReceivers().forEach(r=>{if('jitterBufferTarget' in r)r.jitterBufferTarget=val})}catch(e){}}
+function recallAll(){if(stream)for(const m of members)if(m.id!==myId)callOne(m.id)}
+function onSetting(k){
+  LS('ts-'+k,v(k));
+  if(k==='lat')return applyLatency();
+  if(k!=='preset'&&v('preset')!=='custom'){$('preset').value='custom';LS('ts-preset','custom')}
+  if(!stream)return summary();
+  if(k==='fps')stream.getVideoTracks()[0].applyConstraints({frameRate:{ideal:+v('fps'),max:+v('fps')}}).catch(()=>{});
+  if(k==='pri')stream.getVideoTracks()[0].contentHint=hint();
+  if(k==='aud')applyAudio();
+  if(k==='codec'||k==='fast')recallAll();
+  retune();
+}
+for(const k of KEYS)$(k).addEventListener('change',()=>onSetting(k));
+$('up').addEventListener('input',summary);
+$('preset').addEventListener('change',()=>{
+  const p=PRESETS[v('preset')];LS('ts-preset',v('preset'));if(!p)return;
+  const oldCodec=v('codec'),oldFast=v('fast'),oldFps=v('fps');
+  for(const k in p){$(k).value=p[k];LS('ts-'+k,p[k])}
+  if(stream){
+    if(v('fps')!==oldFps)stream.getVideoTracks()[0].applyConstraints({frameRate:{ideal:+v('fps'),max:+v('fps')}}).catch(()=>{});
+    stream.getVideoTracks()[0].contentHint=hint();applyAudio();
+    if(v('codec')!==oldCodec||v('fast')!==oldFast)recallAll();
+  }
+  retune();
+});
+summary();
+
+setInterval(async()=>{
+  const c=[...out.values()].find(c=>c.peerConnection);if(!stream||!c)return;
+  try{const r=await c.peerConnection.getStats();let s1='';
+    r.forEach(s=>{if(s.type==='outbound-rtp'&&s.kind==='video'){const codec=r.get(s.codecId),hw=s.powerEfficientEncoder;
+      s1='Encoder: '+(codec?codec.mimeType.replace('video/',''):'?')+(s.encoderImplementation?' ('+s.encoderImplementation+')':'')+
+        (hw===true?' · placa de vídeo':hw===false?' · processador':'')+(s.frameHeight?' · '+s.frameHeight+'p '+Math.round(s.framesPerSecond||0)+' fps':'')+(s.targetBitrate?' · '+(s.targetBitrate/1e6).toFixed(1)+' Mbps':'')+
+        (s.qualityLimitationReason&&s.qualityLimitationReason!=='none'?' · limitado por '+({cpu:'processador',bandwidth:'internet'}[s.qualityLimitationReason]||s.qualityLimitationReason):'')}});
+    $('enc').textContent=s1+' · enviando para '+out.size;
+  }catch(e){}
+},3000);
+
+/* ---------- assistir ---------- */
+function renderStage(){
+  if(selected&&!inc.has(selected))selected=inc.keys().next().value||null;
+  const x=selected&&inc.get(selected);
+  if(vid.srcObject!==(x?x.stream:null)){vid.srcObject=x?x.stream:null;if(x){vid.muted=!soundOn;vid.play().catch(()=>{vid.muted=true;soundOn=false;$('unmute').classList.remove('hidden');vid.play().catch(()=>{})})}}
+  $('empty').classList.toggle('hidden',!!x);
+  $('empty').innerHTML=stream&&!inc.size?'Você está transmitindo.<br>Quando alguém mais compartilhar, aparece aqui.':'Ninguém está transmitindo ainda.<br>Clique em "Compartilhar minha tela" para começar.';
+  $('unmute').classList.toggle('hidden',!x||soundOn);$('fs').classList.toggle('hidden',!x);
+  $('chips').innerHTML=inc.size>1?[...inc.keys()].map(id=>'<button data-id="'+esc(id)+'" class="'+(id===selected?'on':'')+'">'+esc(nameOf(id))+'</button>').join(''):'';
+}
+$('chips').onclick=e=>{const b=e.target.closest('button');if(b){selected=b.dataset.id;renderStage()}};
+$('unmute').onclick=()=>{soundOn=true;vid.muted=false;vid.play().catch(()=>{});$('unmute').classList.add('hidden')};
+$('fs').onclick=()=>{(vid.requestFullscreen||vid.webkitEnterFullscreen||function(){}).call(vid)};
+
+function renderWho(){
+  $('who').innerHTML=members.map(m=>'<li>'+esc(m.name)+(m.id===myId?' (você)':'')+(m.sharing?' <span class="live">· transmitindo</span>':'')+'</li>').join('');
+  $('cnt').textContent=members.length;
+}
+
+/* ---------- chat ---------- */
+$('chat').onsubmit=e=>{e.preventDefault();const txt=$('msg').value.trim();if(!txt)return;$('msg').value='';
+  if(!roomCode)return sys('Entre numa sala primeiro.');send({t:'chat',txt})};
+
+/* ---------- nome e início ---------- */
+let saved='';try{saved=localStorage.getItem('ts-name')||''}catch(e){}
+$('nameIn').value=saved;
+function askName(){$('nameDlg').classList.remove('hidden');setTimeout(()=>{$('nameIn').focus();$('nameIn').select()},50)}
+$('chgName').onclick=askName;
+$('nameForm').onsubmit=e=>{
+  e.preventDefault();const n=$('nameIn').value.trim().slice(0,20);if(!n)return;
+  const first=!myName;myName=n;$('meName').textContent=n;
+  try{localStorage.setItem('ts-name',n)}catch(e){}
+  $('nameDlg').classList.add('hidden');
+  if(!first){if(isHub){const m=hubMembers.get(myId);if(m){m.name=n;deliver({t:'members',list:hubList()})}}else if(roomCode)sys('O novo nome vale na próxima vez que entrar.');return}
+  const h=location.hash.slice(1).toUpperCase();
+  if(/^[A-Z0-9]{6}$/.test(h)){$('codeIn').value=h;$('roomDlg').classList.remove('hidden');joinRoom(h)}
+  else $('roomDlg').classList.remove('hidden');
+};
+if(!navigator.mediaDevices||!navigator.mediaDevices.getDisplayMedia){$('share').disabled=true;$('shareSt').textContent='Este aparelho só assiste (para transmitir use Chrome, Edge ou Firefox no PC).'}
+if(typeof Peer==='undefined')sys('Não foi possível carregar a biblioteca de conexão. Verifique a internet e recarregue.');
+askName();
+}
+</script>
+</body>
+</html>
